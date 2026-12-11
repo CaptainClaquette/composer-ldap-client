@@ -2,7 +2,6 @@
 
 namespace hakuryo\ldap;
 
-use Exception;
 use hakuryo\ConfigParser\ConfigParser;
 use hakuryo\ConfigParser\exceptions\FileNotFoundException;
 use hakuryo\ConfigParser\exceptions\InvalidSectionException;
@@ -18,9 +17,8 @@ use hakuryo\ldap\entities\ObjectHydrator;
 use hakuryo\ldap\traits\ActiveDirectoryOperation;
 use hakuryo\ldap\traits\LdapUtils;
 use JsonException;
-use stdClass;
-
 use LDAP\Connection;
+use stdClass;
 
 /**
  * Description of ConnectionLDAP
@@ -59,15 +57,22 @@ class ConnectionLDAP
      * @param LdapSearchOptions|null $search_options an instance of LdapSearchOptions
      * @throws LDAPConnectException|LDAPBindException if LDAP server can't be conntacted or if the connection using user's credentials fail.
      */
-    public function __construct(string $host, string $login, string $password, int $timeout, ?LdapSearchOptions $search_options = null)
-    {
+    public function __construct(
+        string $host,
+        string $login,
+        string $password,
+        int $timeout,
+        ?LdapSearchOptions $search_options = null
+    ) {
         ldap_set_option(null, LDAP_OPT_PROTOCOL_VERSION, 3);
         ldap_set_option(null, LDAP_OPT_NETWORK_TIMEOUT, $timeout);
         if ($this->connection = ldap_connect($host)) {
             if (!ldap_bind($this->connection, $login, $password)) {
                 throw new LDAPBindException("Can't bind to ldap server $host cause : " . $this->getLastError(), -1);
             }
-            $this->searchOptions = $search_options === null ? new LdapSearchOptions($this->getRootDN()) : $search_options;
+            $this->searchOptions = $search_options === null ? new LdapSearchOptions(
+                $this->getRootDN()
+            ) : $search_options;
         } else {
             throw new LDAPConnectException("Can't connect to ldap server $host cause : " . $this->getLastError(), -1);
         }
@@ -89,12 +94,19 @@ class ConnectionLDAP
     public static function fromFile(string $path, ?string $section = null): ConnectionLDAP
     {
         $conf = self::make_ldap_config(ConfigParser::parse($path, $section, self::MANDATORY_KEY));
-        $ldap = new ConnectionLDAP($conf->host, $conf->user, $conf->pwd, $conf->timeout, new LdapSearchOptions($conf->base_dn));
+        $ldap = new ConnectionLDAP(
+            $conf->host,
+            $conf->user,
+            $conf->pwd,
+            $conf->timeout,
+            new LdapSearchOptions($conf->base_dn)
+        );
         return $ldap;
     }
 
     /**
      * Perform a recursive search with $filter and retrieve $returnedAttrs attributs from baseDN level
+     * @template T of object
      * @param string $filter The ldap filter.
      * @param array|string $returnedAttrs An array of string, or a comma separated string list of wanted attributes. Default = ['*'].
      * @param callable|null $callback function to execute when retrieving entry. Default = null.
@@ -102,19 +114,41 @@ class ConnectionLDAP
      * Tracking by "uid" will generate an array like so :
      * * array['value_of_uid'] = "corresponding entry"
      * @param int|null $pageSize Enable paginated search, and perform such search by $pageSize amount
-     * @return array|null return null if no result with
+     * @param class-string<T>|null $className a className for hydratation to return. Default stdClass
+     * @return T[]|null return null if no result with
      * @throws LDAPSearchException
      * @see ldap_search
      */
-    public function search(string $filter, array|string $returnedAttrs = ['*'], ?callable $callback = null, ?string $trackBy = null, ?int $pageSize = null, ?string $className = null): array|null
-    {
+    public function search(
+        string $filter,
+        array|string $returnedAttrs = ['*'],
+        ?callable $callback = null,
+        ?string $trackBy = null,
+        ?int $pageSize = null,
+        ?string $className = null
+    ): array|null {
         $this->lastResultCount = 0;
         $attrs = gettype($returnedAttrs) === "array" ? $returnedAttrs : explode(',', $returnedAttrs);
         $entries = [];
         if ($pageSize != null) {
-            $entries = $this->paginateSearch($filter, $attrs, $pageSize, LdapSearchOptions::SEARCH_SCOPE_SUB, $callback, $trackBy, $className);
+            $entries = $this->paginateSearch(
+                $filter,
+                $attrs,
+                $pageSize,
+                LdapSearchOptions::SEARCH_SCOPE_SUB,
+                $callback,
+                $trackBy,
+                $className
+            );
         } else {
-            $research = @ldap_search($this->connection, $this->searchOptions->getBaseDN(), $filter, $attrs, 0, $this->searchOptions->getResultLimit());
+            $research = @ldap_search(
+                $this->connection,
+                $this->searchOptions->getBaseDN(),
+                $filter,
+                $attrs,
+                0,
+                $this->searchOptions->getResultLimit()
+            );
             self::processResults($this, $research, $entries, $callback, $trackBy, $className);
         }
         return count($entries) > 0 ? $entries : null;
@@ -122,6 +156,7 @@ class ConnectionLDAP
 
     /**
      * Perform a search with $filter and retrieve $returnedAttrs attributs on baseDN level only
+     * @template T of object
      * @param string $filter The ldap filter.
      * @param array|string $returnedAttrs An array of string, or a comma separated string list of wanted attributes. Default = ['*'].
      * @param callable|null $callback function to execute when retrieving entry. Default = null.
@@ -129,19 +164,41 @@ class ConnectionLDAP
      * Tracking by "uid" will generate an array like so :
      * * array['value_of_uid'] = "corresponding entry"
      * @param int|null $pageSize Enable paginated search, and perform such search by $pageSize amount
-     * @return array|null return null if no result with
+     * @param class-string<T>|null $className a className for hydratation to return. Default stdClass
+     * @return T[]|null return null if no result with
      * @throws LDAPSearchException
      * @see ldap_search
      */
-    public function list(string $filter, array|string $returnedAttrs = ['*'], ?callable $callback = null, ?string $trackBy = null, ?int $pageSize = null, ?string $className = null): array|null
-    {
+    public function list(
+        string $filter,
+        array|string $returnedAttrs = ['*'],
+        ?callable $callback = null,
+        ?string $trackBy = null,
+        ?int $pageSize = null,
+        ?string $className = null
+    ): array|null {
         $this->lastResultCount = 0;
         $attrs = gettype($returnedAttrs) === "array" ? $returnedAttrs : explode(',', $returnedAttrs);
         $entries = [];
         if ($pageSize != null) {
-            $entries = $this->paginateSearch($filter, $attrs, $pageSize, LdapSearchOptions::SEARCH_SCOPE_ONE_LEVEL, $callback, $trackBy, $className);
+            $entries = $this->paginateSearch(
+                $filter,
+                $attrs,
+                $pageSize,
+                LdapSearchOptions::SEARCH_SCOPE_ONE_LEVEL,
+                $callback,
+                $trackBy,
+                $className
+            );
         } else {
-            $research = ldap_list($this->connection, $this->searchOptions->getBaseDN(), $filter, $attrs, 0, $this->searchOptions->getResultLimit());
+            $research = ldap_list(
+                $this->connection,
+                $this->searchOptions->getBaseDN(),
+                $filter,
+                $attrs,
+                0,
+                $this->searchOptions->getResultLimit()
+            );
             self::processResults($this, $research, $entries, $callback, $trackBy, $className);
         }
         return count($entries) > 0 ? $entries : null;
@@ -149,14 +206,20 @@ class ConnectionLDAP
 
     /**
      * Return the first entry matching $filter with attributes specified by $returnedAttrs.
+     * @template T of object
      * @param string $filter The ldap filter.
      * @param array|string $returnedAttrs An array of string, or a comma separated string list of wanted attributes. Default = ['*'].
      * @param callable|null $callback function to execute when retrieving entry. Default = null.
-     * @return object|null return null if no result
+     * @param class-string<T>|null $className a className for hydratation to return. Default stdClass
+     * @return T|null return null if no result
      * @throws LDAPSearchException
      */
-    public function getEntry(string $filter, array|string $returnedAttrs = ['*'], ?callable $callback = null, ?string $className = null): object|null
-    {
+    public function getEntry(
+        string $filter,
+        array|string $returnedAttrs = ['*'],
+        ?callable $callback = null,
+        ?string $className = null
+    ): ?object {
         $attrs = gettype($returnedAttrs) === "array" ? $returnedAttrs : explode(',', $returnedAttrs);
         if ($this->searchOptions->getScope() === LdapSearchOptions::SEARCH_SCOPE_SUB) {
             $research = ldap_search($this->connection, $this->searchOptions->getBaseDN(), $filter, $attrs, 0, 1);
@@ -164,12 +227,18 @@ class ConnectionLDAP
             $research = ldap_list($this->connection, $this->searchOptions->getBaseDN(), $filter, $attrs, 0, 1);
         }
         if (!$research) {
-            throw new LDAPSearchException("Can't perform research cause : " . $this->getLastError(), ldap_errno($this->connection));
+            throw new LDAPSearchException(
+                "Can't perform research cause : " . $this->getLastError(),
+                ldap_errno($this->connection)
+            );
         }
         $entry = ldap_first_entry($this->connection, $research);
         if ($entry) {
             $nomalizedEntry = self::clearEntry($this, $entry);
-            $nomalizedEntry = $className !== null ? ObjectHydrator::hydrate($nomalizedEntry, $className) : $nomalizedEntry;
+            $nomalizedEntry = $className !== null ? ObjectHydrator::hydrate(
+                $nomalizedEntry,
+                $className
+            ) : $nomalizedEntry;
             if ($callback !== null) {
                 call_user_func($callback, $nomalizedEntry);
             }
@@ -201,7 +270,10 @@ class ConnectionLDAP
                 break;
         }
         if (!$result) {
-            throw new LDAPModifyException("Can't performe modification of $entry_dn cause : " . $this->getLastError(), ldap_errno($this->connection));
+            throw new LDAPModifyException(
+                "Can't performe modification of $entry_dn cause : " . $this->getLastError(),
+                ldap_errno($this->connection)
+            );
         }
         return $result;
     }
@@ -216,7 +288,10 @@ class ConnectionLDAP
     public function add(string $entry_dn, array $ldap_entry_attr): bool
     {
         if (!ldap_add($this->connection, $entry_dn, $ldap_entry_attr)) {
-            throw new LDAPAddException("Can't add ldap entry $entry_dn cause : " . $this->getLastError(), ldap_errno($this->connection));
+            throw new LDAPAddException(
+                "Can't add ldap entry $entry_dn cause : " . $this->getLastError(),
+                ldap_errno($this->connection)
+            );
         }
         return true;
     }
@@ -224,7 +299,10 @@ class ConnectionLDAP
     public function rename(string $entry_dn, string $rdn, string $parentOUDn): bool
     {
         if (!ldap_rename($this->connection, $entry_dn, $rdn, $parentOUDn, true)) {
-            throw new LDAPModifyException("Can't add ldap entry $entry_dn cause : " . $this->getLastError(), ldap_errno($this->connection));
+            throw new LDAPModifyException(
+                "Can't add ldap entry $entry_dn cause : " . $this->getLastError(),
+                ldap_errno($this->connection)
+            );
         }
         return true;
     }
@@ -238,7 +316,10 @@ class ConnectionLDAP
     public function delete(string $entry_dn): bool
     {
         if (!ldap_delete($this->connection, $entry_dn)) {
-            throw new LDAPDeleteException("Can't delete ldap entry $entry_dn cause : " . $this->getLastError(), ldap_errno($this->connection));
+            throw new LDAPDeleteException(
+                "Can't delete ldap entry $entry_dn cause : " . $this->getLastError(),
+                ldap_errno($this->connection)
+            );
         }
         return true;
     }
@@ -268,20 +349,41 @@ class ConnectionLDAP
         return $config;
     }
 
-    private function paginateSearch(string $filter, array|string $returnedAttrs, int $pageSize, int $scope, callable|null $callback, ?string $trackBy, ?string $className): array|null
-    {
+    private function paginateSearch(
+        string $filter,
+        array|string $returnedAttrs,
+        int $pageSize,
+        int $scope,
+        callable|null $callback,
+        ?string $trackBy,
+        ?string $className
+    ): array|null {
         $controls = [];
         $cookie = '';
         $entries = [];
         do {
             if ($scope === LdapSearchOptions::SEARCH_SCOPE_SUB) {
-                $research = @ldap_search($this->connection, $this->searchOptions->getBaseDN(), $filter,
-                    $returnedAttrs, 0, $this->searchOptions->getResultLimit(), 0, LDAP_DEREF_NEVER,
+                $research = @ldap_search(
+                    $this->connection,
+                    $this->searchOptions->getBaseDN(),
+                    $filter,
+                    $returnedAttrs,
+                    0,
+                    $this->searchOptions->getResultLimit(),
+                    0,
+                    LDAP_DEREF_NEVER,
                     [['oid' => LDAP_CONTROL_PAGEDRESULTS, 'value' => ['size' => $pageSize, 'cookie' => $cookie]]]
                 );
             } else {
-                $research = @ldap_list($this->connection, $this->searchOptions->getBaseDN(), $filter,
-                    $returnedAttrs, 0, $this->searchOptions->getResultLimit(), 0, LDAP_DEREF_NEVER,
+                $research = @ldap_list(
+                    $this->connection,
+                    $this->searchOptions->getBaseDN(),
+                    $filter,
+                    $returnedAttrs,
+                    0,
+                    $this->searchOptions->getResultLimit(),
+                    0,
+                    LDAP_DEREF_NEVER,
                     [['oid' => LDAP_CONTROL_PAGEDRESULTS, 'value' => ['size' => $pageSize, 'cookie' => $cookie]]]
                 );
             }
