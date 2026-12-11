@@ -4,8 +4,8 @@ namespace hakuryo\ldap\entities;
 
 use hakuryo\ldap\Attributes\LdapAttribute;
 use ReflectionClass;
-use ReflectionProperty;
 use ReflectionNamedType;
+use ReflectionProperty;
 use stdClass;
 
 final class ObjectHydrator
@@ -21,29 +21,29 @@ final class ObjectHydrator
                 continue;
             }
 
-            $ldapName = self::getLdapAttributeName($property);
-            if (!array_key_exists($ldapName, $attributes)) {
-                continue;
+            foreach (self::getLdapAttributeNames($property) as $ldapName) {
+                if (!array_key_exists($ldapName, $attributes)) {
+                    continue;
+                }
+                $value = self::normalizeValue($attributes[$ldapName], $property);
+                $property->setValue($object, $value);
+                break;
             }
-
-            $value = self::normalizeValue(
-                $attributes[$ldapName],
-                $property
-            );
-            $property->setValue($object, $value);
         }
         return $object;
     }
 
-    private static function getLdapAttributeName(ReflectionProperty $property): string
+    private static function getLdapAttributeNames(ReflectionProperty $property): array
     {
-        $attributes = $property->getAttributes(LdapAttribute::class);
+        $attributes = $property->getAttributes(
+            LdapAttribute::class
+        );
 
         if (!empty($attributes)) {
-            return strtolower($attributes[0]->newInstance()->name);
+            return array_map('strtolower', $attributes[0]->newInstance()->names);
         }
 
-        return strtolower($property->getName());
+        return [strtolower($property->getName())];
     }
 
     private static function normalizeValue(mixed $value, ReflectionProperty $property): mixed

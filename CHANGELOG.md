@@ -2,6 +2,25 @@
 
 Notable changes to `hakuryo/ldap-client` are documented here.
 
+## 3.2.0
+
+### Added
+- Support for multiple LDAP attribute names in `LdapAttribute`.
+- Priority-based attribute mapping using the first available
+  LDAP attribute.
+
+### Changed
+- `ObjectHydrator` now supports fallback LDAP attributes
+  while preserving automatic property mapping.
+
+## 3.1.0
+
+### Changed
+- Improved PHPDoc generic return types for `getEntry()`,
+  `search()` and `list()`.
+- Improved IDE type inference and autocompletion for
+  hydrated objects.
+
 ## 3.0.0
 
 ### Added
